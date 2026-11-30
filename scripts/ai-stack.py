@@ -599,6 +599,9 @@ def launch_command(harness, native_args, here=False):
     mount(Path(*tool.parts[:length]))
   mount(CONFIG)
   mount(REPO / "ai/skills")
+  if harness == "opencode":
+    # Paper's local MCP executable is installed under the host's private home.
+    mount(HOME / ".paper")
   # Codex now ships as a standalone binary and does not need Node or node_modules.
   node = shutil.which("node")
   if node:
