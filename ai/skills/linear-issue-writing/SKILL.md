@@ -1,6 +1,9 @@
 ---
 name: linear-issue-writing
 description: Write or rewrite Linear issues. Covers issues only — epics, projects and initiatives use the project descriptions skill. Every issue must pass the humanizer before being saved to Linear.
+license: GPL-3.0-only
+metadata:
+  version: "1.0.0"
 ---
 
 # Issue writing

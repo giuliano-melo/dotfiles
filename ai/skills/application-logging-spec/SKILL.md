@@ -1,6 +1,9 @@
 ---
 name: application-logging-spec
 description: Specify application logs in issues or technical documents, including event tables, severity, example lines, and data protection.
+license: GPL-3.0-only
+metadata:
+  version: "1.0.0"
 ---
 
 # Application logging specification
