@@ -52,12 +52,61 @@ class StackTests(unittest.TestCase):
     self.assertNotIn("gitlab", data["mcp_servers"])
     self.assertEqual(json.loads(opencode.read_text())["default_agent"], "plan")
     self.assertIn("Linear LPM", json.loads(opencode.read_text())["mcp"]["servers"])
+    op = json.loads(opencode.read_text())["mcp"]["servers"]["bookstack-docs"]
+    kimi = json.loads((stack.HOME / ".kimi-code/mcp.json").read_text())["mcpServers"]["bookstack-docs"]
+    codex = data["mcp_servers"]["bookstack-docs"]
+    self.assertEqual(op["type"], "local")
+    self.assertEqual(op["command"], [kimi["command"], *kimi["args"]])
+    self.assertEqual(op["command"], [codex["command"], *codex["args"]])
+    self.assertIn(str(stack.HOME / "Dev/sympla"), op["command"][5])
+    op_servers = json.loads(opencode.read_text())["mcp"]["servers"]
+    kimi_servers = json.loads((stack.HOME / ".kimi-code/mcp.json").read_text())["mcpServers"]
+    self.assertNotIn("notion", op_servers)
+    self.assertIn("notion", kimi_servers)
+    for name in ("paper", "playwright-browser"):
+      self.assertEqual(op_servers[name]["command"], [kimi_servers[name]["command"], *kimi_servers[name]["args"]])
+      self.assertEqual(op_servers[name]["command"], [data["mcp_servers"][name]["command"], *data["mcp_servers"][name]["args"]])
+
+  def test_bookstack_environment_forwarded_by_name(self):
+    for root in stack.ROOTS:
+      root.mkdir(parents=True)
+    self.put(".config/ai-stack/gitconfig", "# test")
+    native = self.put(".local/share/ai-memory/native-runner/ai-memory", "native")
+    tools = {name: self.put(f".local/bin/{name}", "native") for name in ("codex", "kimi", "opencode")}
+    which = lambda name: str(tools[name]) if name in tools else ("/usr/bin/ai-jail" if name == "ai-jail" else None)
+    for harness in tools:
+      for enabled in (False, True):
+        env = {"BOOKSTACK_TOKEN": "synthetic-secret", "BOOKSTACK_URL": "https://example.invalid"} if enabled else {}
+        with self.subTest(harness=harness, enabled=enabled), \
+             patch.object(stack.Path, "cwd", return_value=stack.ROOTS[0]), \
+             patch.object(stack, "native_memory", return_value=native), \
+             patch.object(stack.shutil, "which", side_effect=which), \
+             patch.dict(os.environ, env, clear=True):
+          command = stack.launch_command(harness, [])
+          for name in ("BOOKSTACK_TOKEN", "BOOKSTACK_URL"):
+            self.assertEqual(any(command[i:i+2] == ["--env", name] for i in range(len(command)-1)), enabled)
+          self.assertNotIn("synthetic-secret", command)
 
   def test_preview_does_not_write(self):
     stack.DRY = True
     stack.configure_mcp()
     stack.configure_shell()
     self.assertEqual(list(stack.HOME.iterdir()), [])
+
+  def test_check_mcp_accepts_scoped_configs_and_probes(self):
+    from types import SimpleNamespace
+    for root in stack.ROOTS:
+      root.mkdir(parents=True)
+    stack.configure_mcp()
+    responses = "\n".join(json.dumps(x) for x in [
+      {"id": 1, "result": {}}, {"id": 2, "result": {"tools": [{"name": "demo"}]}}])
+    def run(command, **kwargs):
+      return SimpleNamespace(returncode=0, stdout="401" if "curl" in command else responses)
+    with patch.object(stack, "launch_command", return_value=["jail", "/tmp/.ai-stack-entry.sh"]), \
+         patch.object(stack.subprocess, "run", side_effect=run), \
+         patch.dict(os.environ, {"BOOKSTACK_TOKEN": "id:synthetic", "PLAYWRIGHT_MCP_EXTENSION_TOKEN": "synthetic"}, clear=True):
+      stack.check_mcp(None)
+    self.assertIn("opencode / notion: intentionally excluded", self.output._new_target.getvalue())
 
   def test_write_backs_up_once_and_refuses_symlinks(self):
     path = self.put("settings", "old")
@@ -110,7 +159,6 @@ class StackTests(unittest.TestCase):
     self.assertIn("--require-server", command)
     self.assertNotIn("--no-terminal-passthrough", command)
     self.assertIn("--terminal-passthrough", command)
-    self.assertNotIn("--display", command)
     self.assertNotIn(str(stack.ROOTS[0]), command)
     self.assertNotIn(str(stack.ROOTS[1]), command)
 
@@ -152,7 +200,7 @@ class StackTests(unittest.TestCase):
       with self.assertRaisesRegex(RuntimeError, "--server"):
         stack.launch_command("opencode", ["--server=http://localhost:4096"])
 
-  def test_display_passthrough_is_opencode_only_and_forwards_names(self):
+  def test_display_passthrough_forwards_names(self):
     for root in stack.ROOTS:
       root.mkdir(parents=True)
     self.put(".config/ai-stack/gitconfig", "# test")
@@ -177,9 +225,9 @@ class StackTests(unittest.TestCase):
       for value in display_env.values():
         self.assertNotIn(value, command)
       codex_command = stack.launch_command("codex", [])
-    self.assertNotIn("--display", codex_command)
+    self.assertIn("--display", codex_command)
     for name in display_env:
-      self.assertNotIn(name, codex_command)
+      self.assertIn(name, codex_command)
 
   def test_docker_socket_is_opt_in_per_launch(self):
     for root in stack.ROOTS:

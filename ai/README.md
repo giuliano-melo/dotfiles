@@ -93,6 +93,23 @@ to Codex, Kimi, and OpenCode; its value is not embedded in argv or config. Only
 selected API-key variables and ai-memory authentication are passed in addition;
 the full host environment is not inherited. Forwarded tokens are accessible to
 processes inside the jail.
+
+The local `bookstack-docs` MCP uses `uv` and the repository at
+`~/Dev/sympla/product-engineering/automations/bookstack-mcp`. Export
+`BOOKSTACK_TOKEN` on the host before starting a harness; the launcher forwards
+its name, not its value. `BOOKSTACK_URL` is optional and is forwarded when set.
+The BookStack repository is already inside the writable Sympla workspace.
+Restart the harness after changing its environment or MCP configuration.
+
+Paper and Playwright are configured for OpenCode, Codex, and Kimi. Playwright
+uses the host Chrome profile and can access its logged-in sessions; simultaneous
+use may cause profile or relay conflicts. Notion is intentionally configured
+only for Codex and Kimi.
+
+Run `bash setup.sh ai check-mcp` to compare configurations with the manifest,
+probe local servers inside each jail, and test remote endpoint reachability.
+HTTP reachability does not verify OAuth credentials, and a successful
+Playwright tool-list probe does not prove the browser extension is connected.
 Do not expose the desktop DBus/keyring socket
 to make login work. Provision a suitably scoped GitLab credential on the host;
 read-only mounting prevents edits, not use or theft of the credential.

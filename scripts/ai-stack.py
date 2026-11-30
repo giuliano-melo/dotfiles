@@ -134,7 +134,7 @@ def endpoint_key(server):
 
 def server_name(servers, canonical, definition):
   matches = [name for name, server in servers.items()
-             if isinstance(server, dict) and endpoint_key(server) == endpoint_key(definition)]
+             if endpoint_key(definition) and isinstance(server, dict) and endpoint_key(server) == endpoint_key(definition)]
   if len(matches) > 1:
     fail(f"Multiple MCP entries for {canonical}; resolve duplicates first")
   if matches:
@@ -183,13 +183,26 @@ def configure_mcp():
     else:
       servers = data.setdefault("mcpServers", {})
     for canonical, definition in manifest.items():
+      if harness not in definition.get("harnesses", ("opencode", "codex", "kimi")):
+        continue
       name = server_name(servers, canonical, definition)
       server = servers.setdefault(name, {})
-      server["url"] = definition.get("kimi_url", definition["url"]) if harness == "kimi" else definition["url"]
-      if harness == "opencode":
-        server["type"] = "remote"
-        if canonical == "ai-memory":
-          server["oauth"] = False
+      if "command" in definition:
+        command = [part.replace("{home}", str(HOME)) for part in definition["command"]]
+        if "url" in server:
+          fail(f"Conflicting remote MCP preserved: {name}")
+        if harness == "opencode":
+          server.update({"type": "local", "command": command})
+        else:
+          server.update({"command": command[0], "args": command[1:]})
+      else:
+        if "command" in server:
+          fail(f"Conflicting local MCP preserved: {name}")
+        server["url"] = definition.get("kimi_url", definition["url"]) if harness == "kimi" else definition["url"]
+        if harness == "opencode":
+          server["type"] = "remote"
+          if canonical == "ai-memory":
+            server["oauth"] = False
     json_write(path, data)
 
   path = HOME / ".codex/config.toml"
@@ -197,16 +210,27 @@ def configure_mcp():
   data = tomllib.loads(text)
   servers = data.get("mcp_servers", {})
   for canonical, definition in manifest.items():
+    if "codex" not in definition.get("harnesses", ("opencode", "codex", "kimi")):
+      continue
     name = server_name(servers, canonical, definition)
     if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
       fail(f"Unsupported quoted Codex server name: {name}")
     old = servers.get(name, {})
-    if old.get("url") == definition["url"]:
+    if "command" in definition:
+      command = [part.replace("{home}", str(HOME)) for part in definition["command"]]
+      if "url" in old:
+        fail(f"Conflicting remote MCP preserved: {name}")
+      desired = {"command": command[0], "args": command[1:]}
+    else:
+      if "command" in old:
+        fail(f"Conflicting local MCP preserved: {name}")
+      desired = {"url": definition["url"]}
+    if all(old.get(key) == value for key, value in desired.items()):
       continue
     # Preserve arbitrary fields by editing only the URL inside this table.
     if any(isinstance(v, dict) for v in old.values()):
       fail(f"Nested Codex server settings need manual review: {name}")
-    text = replace_toml_table(text, f"mcp_servers.{name}", {**old, "url": definition["url"]})
+    text = replace_toml_table(text, f"mcp_servers.{name}", {**old, **desired})
   tomllib.loads(text)
   write(path, text)
 
@@ -538,9 +562,9 @@ def launch_command(harness, native_args, here=False):
     # Kimi keeps raw terminal passthrough disabled.
     flags.append("--no-terminal-passthrough")
   display_env = ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY")
-  if harness == "opencode" and any(os.environ.get(key) for key in display_env):
+  if any(os.environ.get(key) for key in display_env):
     # Playwright MCP --extension opens a connect page in Chrome. Keep GUI
-    # passthrough scoped to OpenCode and explicitly forward only display vars.
+    # Explicitly forward only the required display variables.
     flags.append("--display")
     for key in display_env:
       if os.environ.get(key):
@@ -555,11 +579,14 @@ def launch_command(harness, native_args, here=False):
     flags += ["--env", "AI_MEMORY_AUTH_TOKEN"]
   if os.environ.get("SONAR_TOKEN"):
     flags += ["--env", "SONAR_TOKEN"]
+  for name in ("BOOKSTACK_TOKEN", "BOOKSTACK_URL"):
+    if os.environ.get(name):
+      flags += ["--env", name]
   api_keys = {"codex": ["OPENAI_API_KEY"], "kimi": ["MOONSHOT_API_KEY"], "opencode": ["OPENAI_API_KEY"]}
   for key in api_keys[harness]:
     if os.environ.get(key):
       flags += ["--env", key]
-  if harness == "opencode" and os.environ.get("PLAYWRIGHT_MCP_EXTENSION_TOKEN"):
+  if os.environ.get("PLAYWRIGHT_MCP_EXTENSION_TOKEN"):
     flags += ["--env", "PLAYWRIGHT_MCP_EXTENSION_TOKEN"]
   # Internet access is allowed inside the jail. File/process isolation (private
   # home, no SSH/systemd, no Docker unless AI_DOCKER=1, no inherited env)
@@ -599,9 +626,8 @@ def launch_command(harness, native_args, here=False):
     mount(Path(*tool.parts[:length]))
   mount(CONFIG)
   mount(REPO / "ai/skills")
-  if harness == "opencode":
-    # Paper's local MCP executable is installed under the host's private home.
-    mount(HOME / ".paper")
+  # Paper's local MCP executable is installed under the host's private home.
+  mount(HOME / ".paper")
   # Codex now ships as a standalone binary and does not need Node or node_modules.
   node = shutil.which("node")
   if node:
@@ -782,11 +808,103 @@ if os.environ["AI_STACK_PROBE_AUTH"] == "1":
   exec_or_preview(command)
 
 
+def check_mcp(args):
+  """Check configured MCPs and probe their transports without invoking tools."""
+  manifest = load_json(REPO / "ai/mcp-servers.json")
+  configs = {
+    "opencode": load_json(HOME / ".config/opencode/opencode.json").get("mcp", {}).get("servers", {}),
+    "kimi": load_json(HOME / ".kimi-code/mcp.json").get("mcpServers", {}),
+    "codex": tomllib.loads((HOME / ".codex/config.toml").read_text()).get("mcp_servers", {}),
+  }
+  failed = False
+  token = os.environ.get("BOOKSTACK_TOKEN", "")
+  if ":" not in token or not all(token.split(":", 1)):
+    print("BOOKSTACK_TOKEN: missing or invalid format (value not displayed)")
+    failed = True
+  if not os.environ.get("PLAYWRIGHT_MCP_EXTENSION_TOKEN"):
+    print("PLAYWRIGHT_MCP_EXTENSION_TOKEN: not set (extension connection not verified)")
+    failed = True
+  original = Path.cwd()
+  try:
+    os.chdir(ROOTS[0])
+    for harness, servers in configs.items():
+      launch = launch_command(harness, [])
+      entry = launch.index("/tmp/.ai-stack-entry.sh")
+      prefix = launch[:entry + 1]
+      for canonical, definition in manifest.items():
+        expected = harness in definition.get("harnesses", ("opencode", "codex", "kimi"))
+        name = server_name(servers, canonical, definition)
+        server = servers.get(name)
+        if not expected:
+          if server:
+            print(f"{harness} / {canonical}: unexpected scoped-out configuration")
+            failed = True
+          else:
+            print(f"{harness} / {canonical}: intentionally excluded")
+          continue
+        if not server:
+          print(f"{harness} / {canonical}: missing")
+          failed = True
+          continue
+        if "command" in definition:
+          command = [p.replace("{home}", str(HOME)) for p in definition["command"]]
+          actual = server.get("command")
+          if isinstance(actual, str):
+            actual = [actual, *server.get("args", [])]
+          if actual != command:
+            print(f"{harness} / {canonical}: command mismatch")
+            failed = True
+            continue
+          messages = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+              "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "ai-stack-check", "version": "1"}}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+          ]
+          try:
+            result = subprocess.run(prefix + command, input="".join(json.dumps(m) + "\n" for m in messages),
+                                    text=True, capture_output=True, timeout=40)
+            replies = []
+            for line in result.stdout.splitlines():
+              try:
+                replies.append(json.loads(line))
+              except ValueError:
+                continue
+            tools = next((r.get("result", {}).get("tools") for r in replies if r.get("id") == 2), None)
+            if result.returncode or not isinstance(tools, list) or not any(r.get("id") == 1 and "result" in r for r in replies):
+              print(f"{harness} / {canonical}: process exit {result.returncode}; received response IDs "
+                    f"{[r.get('id') for r in replies if isinstance(r, dict)]}")
+              raise ValueError("MCP initialization or tool discovery failed")
+            print(f"{harness} / {canonical}: OK ({len(tools)} tools)")
+          except (OSError, subprocess.TimeoutExpired, ValueError) as error:
+            print(f"{harness} / {canonical}: failed ({type(error).__name__}; process output suppressed)")
+            failed = True
+        else:
+          url = definition.get("kimi_url", definition["url"]) if harness == "kimi" else definition["url"]
+          if server.get("url") != url:
+            print(f"{harness} / {canonical}: URL mismatch")
+            failed = True
+            continue
+          try:
+            result = subprocess.run(prefix + ["curl", "-sS", "--max-time", "15", "-o", "/dev/null", "-w", "%{http_code}", url],
+                                    text=True, capture_output=True, timeout=25)
+            if result.returncode or not result.stdout.strip().isdigit() or result.stdout.strip() == "000":
+              raise ValueError("unreachable")
+            print(f"{harness} / {canonical}: reachable (HTTP {result.stdout.strip()}); authentication not verified")
+          except (OSError, subprocess.TimeoutExpired, ValueError):
+            print(f"{harness} / {canonical}: unreachable")
+            failed = True
+  finally:
+    os.chdir(original)
+  if failed:
+    raise RuntimeError("One or more MCP checks failed")
+
+
 def main():
   global DRY
   parser = argparse.ArgumentParser(description=__doc__)
   sub = parser.add_subparsers(dest="action", required=True)
-  for name in ["install", "configure", "server", "check"]:
+  for name in ["install", "configure", "server", "check", "check-mcp"]:
     item = sub.add_parser(name)
     item.add_argument("--dry-run", action="store_true", help="Preview without writes, downloads, or services")
     if name == "configure":
@@ -812,6 +930,11 @@ def main():
   DRY = args.dry_run
   if args.action == "probe":
     probe(args)
+    return
+  if args.action == "check-mcp":
+    if DRY:
+      fail("check-mcp runs live probes; --dry-run is not supported")
+    check_mcp(args)
     return
   if args.action in {"launch", "launch-here"}:
     cmd = launch_command(args.harness, args.native_args, here=args.action == "launch-here")

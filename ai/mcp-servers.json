@@ -1,8 +1,15 @@
 {
   "datadog": {"url": "https://mcp.datadoghq.com/v1/mcp"},
   "gitlab": {"url": "https://gitlab.com/api/v4/mcp"},
-  "notion": {"url": "https://mcp.notion.com/mcp"},
+  "notion": {"url": "https://mcp.notion.com/mcp", "harnesses": ["codex", "kimi"]},
   "linear": {"url": "https://mcp.linear.app/mcp"},
+  "bookstack-docs": {
+    "command": ["/usr/bin/uv", "run", "--frozen", "--quiet", "--directory", "{home}/Dev/sympla/product-engineering/automations/bookstack-mcp", "bookstack-mcp-stdio"]
+  },
+  "paper": {"command": ["{home}/.paper/bin/paper", "mcp"]},
+  "playwright-browser": {
+    "command": ["npx", "-y", "@playwright/mcp@latest", "--extension", "--browser", "chromium", "--executable-path", "/usr/bin/google-chrome", "--user-data-dir", "{home}/.config/google-chrome", "--profile-dir-name=Default"]
+  },
   "ai-memory": {
     "url": "http://127.0.0.1:49374/mcp",
     "kimi_url": "http://127.0.0.1:49374/mcp?flavor=moonshot"
