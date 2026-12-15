@@ -7,4 +7,13 @@ if [ -d /tmp/.ai-stack-glab-source ]; then
   cp -R /tmp/.ai-stack-glab-source/. "${HOME}/.config/glab-cli/"
 fi
 export GLAB_CHECK_UPDATE=false
+sonar_bin="${HOME}/.local/share/sonarqube-cli/bin"
+if [ -x "$sonar_bin/sonar" ]; then
+  PATH="$sonar_bin:$PATH"
+  export PATH
+fi
+if [ -z "${SONARQUBE_CLI_TOKEN:-}" ] && [ -n "${SONAR_TOKEN:-}" ]; then
+  SONARQUBE_CLI_TOKEN="$SONAR_TOKEN"
+  export SONARQUBE_CLI_TOKEN
+fi
 exec "$@"

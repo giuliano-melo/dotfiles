@@ -94,6 +94,16 @@ selected API-key variables and ai-memory authentication are passed in addition;
 the full host environment is not inherited. Forwarded tokens are accessible to
 processes inside the jail.
 
+When installed at `~/.local/share/sonarqube-cli/bin/sonar`, the SonarQube CLI
+executable is mounted read-only for all harnesses. Set `SONARQUBE_CLI_SERVER`
+on the host to use a SonarQube Server; it is forwarded by name. The jail uses
+`SONARQUBE_CLI_TOKEN` if set, otherwise it maps the forwarded `SONAR_TOKEN` to
+that name inside the jail. `SONARQUBE_CLI_ORG` is also forwarded when set.
+This does not expose the host keychain.
+Installed `sonar-secrets-*` analyzer binaries under
+`~/.sonar/sonarqube-cli/bin` are also mounted read-only for secrets-scanning
+hooks. Restart the harness after installing or updating the analyzer.
+
 The local `bookstack-docs` MCP uses `uv` and the repository at
 `~/Dev/sympla/product-engineering/automations/bookstack-mcp`. Export
 `BOOKSTACK_TOKEN` on the host before starting a harness; the launcher forwards

@@ -313,6 +313,39 @@ class StackTests(unittest.TestCase):
           self.assertEqual(len(matches), int(bool(value)))
           self.assertNotIn("sonar-test-secret", command)
 
+  def test_sonar_cli_mount_and_forwarding(self):
+    for root in stack.ROOTS:
+      root.mkdir(parents=True)
+    self.put(".config/ai-stack/gitconfig", "# test")
+    sonar = self.put(".local/share/sonarqube-cli/bin/sonar", "native")
+    analyzer = self.put(".sonar/sonarqube-cli/bin/sonar-secrets-test", "native")
+    native = self.put(".local/share/ai-memory/native-runner/ai-memory", "native")
+    tools = {name: self.put(f".local/bin/{name}", "native") for name in ("codex", "kimi", "opencode")}
+    which = lambda name: str(tools[name]) if name in tools else ("/usr/bin/ai-jail" if name == "ai-jail" else None)
+    for harness in tools:
+      with self.subTest(harness=harness), \
+           patch.object(stack.Path, "cwd", return_value=stack.ROOTS[0]), \
+           patch.object(stack, "native_memory", return_value=native), \
+           patch.object(stack.shutil, "which", side_effect=which), \
+           patch.dict(os.environ, {"SONARQUBE_CLI_TOKEN": "synthetic-cli-secret", "SONARQUBE_CLI_SERVER": "https://example.invalid"}, clear=True):
+        command = stack.launch_command(harness, [])
+        self.assertIn(["--map", str(sonar)], [command[i:i+2] for i in range(len(command)-1)])
+        self.assertIn(["--map", str(analyzer)], [command[i:i+2] for i in range(len(command)-1)])
+        self.assertIn(["--env", "SONARQUBE_CLI_TOKEN"], [command[i:i+2] for i in range(len(command)-1)])
+        self.assertIn(["--env", "SONARQUBE_CLI_SERVER"], [command[i:i+2] for i in range(len(command)-1)])
+        self.assertNotIn("synthetic-cli-secret", command)
+
+  def test_sonar_cli_entry_token_fallback(self):
+    import subprocess
+    entry = stack.REPO / "ai/sandbox-entry.sh"
+    for explicit, expected in ((None, "fallback"), ("explicit", "explicit")):
+      env = {"HOME": str(stack.HOME), "PATH": "/usr/bin:/bin", "SONAR_TOKEN": "fallback"}
+      if explicit:
+        env["SONARQUBE_CLI_TOKEN"] = explicit
+      result = subprocess.run(["/bin/sh", str(entry), "/bin/sh", "-c", 'test "$SONARQUBE_CLI_TOKEN" = "$EXPECTED"'],
+                              env={**env, "EXPECTED": expected}, capture_output=True)
+      self.assertEqual(result.returncode, 0)
+
   def test_playwright_extension_token_is_forwarded_only_when_set(self):
     for root in stack.ROOTS:
       root.mkdir(parents=True)

@@ -579,6 +579,9 @@ def launch_command(harness, native_args, here=False):
     flags += ["--env", "AI_MEMORY_AUTH_TOKEN"]
   if os.environ.get("SONAR_TOKEN"):
     flags += ["--env", "SONAR_TOKEN"]
+  for name in ("SONARQUBE_CLI_TOKEN", "SONARQUBE_CLI_SERVER", "SONARQUBE_CLI_ORG"):
+    if os.environ.get(name):
+      flags += ["--env", name]
   for name in ("BOOKSTACK_TOKEN", "BOOKSTACK_URL"):
     if os.environ.get(name):
       flags += ["--env", name]
@@ -626,6 +629,13 @@ def launch_command(harness, native_args, here=False):
     mount(Path(*tool.parts[:length]))
   mount(CONFIG)
   mount(REPO / "ai/skills")
+  sonar = HOME / ".local/share/sonarqube-cli/bin/sonar"
+  if sonar.is_file():
+    mount(sonar)
+  # Hooks use the separately installed, versioned secrets analyzer.
+  for analyzer in sorted((HOME / ".sonar/sonarqube-cli/bin").glob("sonar-secrets-*")):
+    if analyzer.is_file():
+      mount(analyzer)
   # Paper's local MCP executable is installed under the host's private home.
   mount(HOME / ".paper")
   # Codex now ships as a standalone binary and does not need Node or node_modules.
