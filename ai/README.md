@@ -103,6 +103,11 @@ This does not expose the host keychain.
 Installed `sonar-secrets-*` analyzer binaries under
 `~/.sonar/sonarqube-cli/bin` are also mounted read-only for secrets-scanning
 hooks. Restart the harness after installing or updating the analyzer.
+The user intentionally disabled the SonarQube prompt/file hooks on 2026-12-16
+(the local OpenCode `sonar-secrets.ts` plugin was removed; no SonarQube hooks
+were present in Codex or Kimi). Keep the SonarQube skills package available, and
+do not run `sonar integrate <agent>` again unless the user asks to re-enable the
+hooks. The `sonar` CLI itself remains available in the jail.
 
 The local `bookstack-docs` MCP uses `uv` and the repository at
 `~/Dev/sympla/product-engineering/automations/bookstack-mcp`. Export
