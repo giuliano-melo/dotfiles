@@ -79,6 +79,21 @@ loopback callback problems. The five MCP **definitions** are shared, not OAuth
 tokens/client registrations. No secrets are stored in the repository. Existing
 model choices, permissions, trust settings, unrelated MCPs, and hooks are kept.
 
+## Default models
+
+Default model assignments favor lighter models for exploration/general work and
+stronger reasoning for planning/building. Override per session with `/model` or
+on invocation with `--model`.
+
+| Harness | Mode / agent | Default model | Reasoning |
+|---|---|---|---|
+| OpenCode | `explore` | `openai/gpt-5.6-luna#high` | Lightweight, read-only exploration |
+| OpenCode | `general` | `openai/gpt-5.6-luna#high` | Lightweight research subagent |
+| OpenCode | `build` | `openai/gpt-6-luna#medium` | Coding and execution |
+| OpenCode | `plan` | `openai/gpt-6.1-terra#medium` | Architecture and planning |
+| Codex | default | `gpt-6.1-terra` medium | Single global default |
+| Kimi | default | `kimi-code/kimi-for-coding` | K2.8 Preview |
+
 For Codex, run `command codex mcp login <server-name>` on the host using the
 names from `command codex mcp list`. Kimi's host UI uses `/mcp-config login
 <server-name>` for sign-in and `/mcp` for connection status.
